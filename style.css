@@ -1,0 +1,112 @@
+@font-face { font-family: 'Pixelify Sans'; src: url(vendor/fonts/pixelify-sans-latin-400-normal.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: 'Work Sans'; src: url(vendor/fonts/work-sans-latin-400-normal.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: 'Work Sans'; font-weight: 600; src: url(vendor/fonts/work-sans-latin-600-normal.woff2) format('woff2'); font-display: swap; }
+
+:root { --paper: #f6f0e2; --ink: #2b2a28; --red: #c4553d; --muted: #6d675c; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { font: 15px/1.55 'Work Sans', system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+.js body { overflow: hidden; background: #9cc3c9; }
+#scene { image-rendering: pixelated; position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+h1, h2, h3, .hand, .tag strong, .chip, #prompt, #places button, .btn { font-family: 'Pixelify Sans', monospace; font-weight: 400; }
+h1 { font-size: 34px; line-height: 1.05; margin: 0 0 12px; }
+h2 { font-size: 34px; line-height: 1.1; margin: 0 0 4px; }
+h3 { font-size: 23px; margin: 20px 0 2px; }
+a { color: var(--ink); text-decoration-color: var(--red); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.small { font-size: 20px; margin: 0; color: var(--red); }
+.meta { color: var(--muted); margin: 0 0 12px; }
+ul { padding-left: 18px; }
+li { margin-bottom: 5px; }
+
+.card, .tag, .chip, #prompt, #places button, .btn, dialog, #toast {
+  background: var(--paper); border: 2px solid var(--ink); color: var(--ink);
+  box-shadow: 3px 4px 0 rgba(43,42,40,.28);
+  border-radius: 6px 9px 5px 10px;
+}
+button { cursor: pointer; font: inherit; }
+button:focus-visible, a:focus-visible { outline: 3px dashed var(--red); outline-offset: 2px; }
+
+#start { position: fixed; inset: 0; display: flex; padding: 20px 16px; overflow: auto; }
+.intro { margin: auto; max-width: 440px; padding: 24px 28px; rotate: -.6deg; }
+.keys { list-style: none; padding: 0; font-size: 14px; }
+kbd { font: 600 12px 'Work Sans', sans-serif; border: 1.5px solid var(--ink); border-bottom-width: 3px; border-radius: 4px; padding: 1px 6px; margin-right: 3px; background: #fff; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.btn { font-size: 20px; padding: 6px 16px; text-decoration: none; display: inline-block; line-height: 1.4; }
+.btn.primary { background: var(--red); color: #fff8ee; }
+.btn:hover:not(:disabled) { translate: -1px -1px; box-shadow: 4px 5px 0 rgba(43,42,40,.3); }
+.btn:disabled { opacity: .6; cursor: wait; }
+
+#hud { position: fixed; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; gap: 8px; }
+.tag { padding: 6px 14px; rotate: -1deg; }
+.tag strong { display: block; font-size: 24px; line-height: 1.1; }
+.tag span { font-size: 12px; color: var(--muted); }
+.hud-right { display: flex; gap: 8px; pointer-events: auto; flex-wrap: wrap; justify-content: flex-end; }
+.chip { font-size: 18px; padding: 3px 12px; }
+
+#places { position: fixed; bottom: 12px; left: 50%; translate: -50% 0; display: flex; gap: 8px; max-width: calc(100% - 24px); overflow-x: auto; padding: 4px 6px 8px; }
+#places button { font-size: 17px; padding: 2px 11px; white-space: nowrap; }
+#places button:nth-child(odd) { rotate: -1deg; }
+#places button:nth-child(even) { rotate: .8deg; }
+
+#prompt { position: fixed; left: 50%; bottom: 76px; translate: -50% 0; font-size: 21px; padding: 6px 16px; white-space: nowrap; }
+#toast { position: fixed; left: 50%; top: 100px; translate: -50% 0; padding: 8px 16px; width: max-content; max-width: min(420px, calc(100% - 24px)); text-align: center; }
+
+dialog { width: min(620px, calc(100% - 24px)); max-height: calc(100dvh - 32px); padding: 24px 28px; overflow: auto; }
+dialog.wide { width: min(1000px, calc(100% - 24px)); }
+dialog::backdrop { background: rgba(30,40,45,.45); }
+.close { position: absolute; top: 10px; right: 12px; background: none; border: 0; font-size: 20px; }
+.shot { width: 100%; display: block; border: 2px solid var(--ink); border-radius: 4px; margin: 8px 0 12px; max-height: 320px; object-fit: cover; }
+.player { width: 100%; height: min(620px, 70dvh); border: 2px solid var(--ink); background: #111; display: block; margin-bottom: 8px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; list-style: none; }
+.tags li { border: 1.5px solid var(--ink); border-radius: 20px; padding: 0 10px; font-size: 13px; margin: 0; }
+
+/* text view: the page itself without JavaScript, an overlay with it */
+.js #plain { display: none; position: fixed; inset: 0; overflow: auto; background: var(--paper); scroll-behavior: smooth; }
+.js #plain.show { display: block; }
+html:not(.js) :is(#scene, #start, #backBtn) { display: none; }
+.jump { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 20px; background: var(--paper); border-bottom: 2px solid var(--ink); font: 19px 'Pixelify Sans', monospace; }
+.jump .links { display: flex; gap: 8px; margin-left: auto; }
+.page { max-width: 680px; margin: 0 auto; padding: 24px 20px 80px; }
+#plain section { scroll-margin-top: 110px; }
+#plain section + section { border-top: 2px dashed #c9c0aa; margin-top: 36px; }
+#plain h2 { color: var(--red); }
+#plain .shot { max-width: 440px; }
+
+.caption { font-size: 12px; color: var(--muted); margin: -8px 0 12px; }
+h4 { font: 400 20px 'Pixelify Sans', monospace; margin: 18px 0 2px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; }
+dt { font: 17px 'Pixelify Sans', monospace; color: var(--red); }
+dd { margin: 0; }
+.stats { display: flex; gap: 14px; list-style: none; padding: 0; margin: 12px 0 16px; }
+.stats li { flex: 1; font-size: 12px; line-height: 1.35; color: var(--muted); margin: 0; }
+.stats b { display: block; font: 600 26px/1.2 'Work Sans', sans-serif; color: var(--ink); box-shadow: inset 0 -.28em rgba(224,178,60,.55); width: max-content; margin-bottom: 3px; }
+a.chip { text-decoration: none; line-height: 1.4; }
+.intro { position: relative; }
+.intro::before { content: ''; position: absolute; top: -12px; left: 36%; width: 110px; height: 24px; background: rgba(224,178,60,.6); rotate: -3deg; }
+
+#touch { position: fixed; inset: auto 0 70px 0; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 22px; pointer-events: none; }
+#stick { width: 110px; height: 110px; border-radius: 50%; border: 2px solid var(--ink); background: rgba(246,240,226,.55); pointer-events: auto; touch-action: none; display: grid; place-items: center; }
+#knob { width: 46px; height: 46px; border-radius: 50%; background: var(--red); border: 2px solid var(--ink); }
+#jumpBtn { width: 72px; height: 72px; border-radius: 50%; border: 2px solid var(--ink); background: var(--paper); pointer-events: auto; font-family: 'Pixelify Sans'; font-size: 20px; touch-action: none; }
+
+@media (max-width: 640px) {
+  h1 { font-size: 32px; }
+  .tag span { display: none; }
+  .tag strong { font-size: 19px; }
+  .hud-right .chip { font-size: 16px; padding: 2px 9px; }
+  #toast { top: 130px; }
+  .jump .links { margin-left: 0; width: 100%; }
+  #prompt { bottom: 200px; }
+  dialog { padding: 20px 16px; }
+}
+
+/* pixel skin: square corners, chunky borders, hard shadows */
+.card, .tag, .chip, #prompt, #places button, .btn, dialog, #toast, .feature, kbd, .shot, .player, .tags li, #stick, #knob, #jumpBtn { border-radius: 0 !important; rotate: none !important; }
+.card, .tag, .chip, #prompt, #places button, .btn, dialog, #toast { border-width: 3px; box-shadow: 4px 4px 0 var(--ink); }
+.btn:hover:not(:disabled) { box-shadow: 5px 5px 0 var(--ink); }
+.btn:active:not(:disabled), .chip:active { translate: 3px 3px; box-shadow: 1px 1px 0 var(--ink); }
+.intro::before { rotate: none; }
+.feature { display: block; width: 100%; text-align: left; background: #2f4a3f; color: #eef3e8; border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); padding: 8px 12px; margin-top: 4px; font-size: 13px; line-height: 1.45; }
+.feature b { display: block; font: 20px 'Pixelify Sans', monospace; color: #f2c14e; }

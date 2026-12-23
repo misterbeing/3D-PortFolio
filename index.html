@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mohd Rizwan · Unity Game Developer</title>
+  <meta name="description" content="Unity game developer in Delhi. 50+ Unity apps, 25–40% better frame rates, about 30% shorter load times. Games, work and resume.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Mohd Rizwan · Unity Game Developer">
+  <meta property="og:description" content="Unity game developer in Delhi. 50+ Unity apps, 25–40% better frame rates, about 30% shorter load times. Games, work and resume.">
+  <!-- Once hosted, make this a full address (https://yoursite/assets/preview.jpg) or link previews skip the picture. -->
+  <meta property="og:image" content="assets/preview.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <script>document.documentElement.className = 'js';</script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23c4553d' stroke='%232b2a28' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="scene" aria-label="3D island you can walk around"></canvas>
+
+  <header id="hud" hidden>
+    <div class="tag">
+      <strong>Mohd Rizwan</strong>
+      <span>Unity game developer, Delhi</span>
+    </div>
+    <div class="hud-right">
+      <a class="chip" href="assets/Mohd-Rizwan-resume.pdf" target="_blank" rel="noopener">resume</a>
+      <a class="chip" href="mailto:rizwan.razzak333@hotmail.com" title="rizwan.razzak333@hotmail.com">email</a>
+      <a class="chip" href="https://www.linkedin.com/in/mohdrizwan333/" target="_blank" rel="noopener">LinkedIn</a>
+      <span id="counter" class="chip" title="Little cubes hidden around the island">cubes 0/10</span>
+      <button id="plainBtn" class="chip">just the text</button>
+    </div>
+  </header>
+
+  <nav id="places" hidden aria-label="Jump to a place"></nav>
+  <button id="prompt" hidden></button>
+  <div id="toast" role="status" hidden></div>
+
+  <div id="touch" hidden>
+    <div id="stick"><div id="knob"></div></div>
+    <button id="jumpBtn">jump</button>
+  </div>
+
+  <section id="start">
+    <div class="card intro">
+      <p class="hand small">hey, you found it.</p>
+      <h1>I'm Rizwan.<br>I make games in Unity.</h1>
+      <ul class="stats">
+        <li><b>50+</b> Unity apps delivered</li>
+        <li><b>25–40%</b> better frame rates</li>
+        <li><b>~30%</b> shorter load times</li>
+      </ul>
+      <p>Instead of a long scroll, I put my stuff on a tiny island. Walk around, poke the arcade machines, kick a crate.</p>
+      <button class="feature" data-open="multiplayer">
+        <b>FishNet rooms and lobby</b>
+        <span>A multiplayer framework I built from scratch: lobbies, rooms, spawning and state sync. <u>read more</u></span>
+      </button>
+      <div class="row links">
+      <a class="btn" href="assets/Mohd-Rizwan-resume.pdf" target="_blank" rel="noopener">resume</a>
+      <a class="btn" href="mailto:rizwan.razzak333@hotmail.com" title="rizwan.razzak333@hotmail.com">email</a>
+      <a class="btn" href="https://www.linkedin.com/in/mohdrizwan333/" target="_blank" rel="noopener">LinkedIn</a>
+      </div>
+      <ul class="keys">
+        <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows to walk</li>
+        <li><kbd>Shift</kbd> run &nbsp; <kbd>Space</kbd> jump</li>
+        <li><kbd>E</kbd> look at things &nbsp; drag to turn the camera</li>
+      </ul>
+      <div class="row">
+        <button id="goBtn" class="btn primary" disabled>loading…</button>
+        <button id="skipBtn" class="btn">just show me the text</button>
+      </div>
+    </div>
+  </section>
+
+  <dialog id="panel">
+    <button class="close" aria-label="Close">✕</button>
+    <div id="panelBody"></div>
+  </dialog>
+
+  <main id="plain">
+    <nav class="jump" aria-label="Sections">
+      <button id="backBtn" class="chip">← island</button>
+      <a href="#summary">summary</a><a href="#projects">projects</a><a href="#games">games</a><a href="#work">work</a><a href="#skills">skills</a><a href="#school">school</a><a href="#contact">contact</a>
+      <span class="links"><a class="chip" href="assets/Mohd-Rizwan-resume.pdf" target="_blank" rel="noopener">resume</a>
+      <a class="chip" href="mailto:rizwan.razzak333@hotmail.com" title="rizwan.razzak333@hotmail.com">email</a>
+      <a class="chip" href="https://www.linkedin.com/in/mohdrizwan333/" target="_blank" rel="noopener">LinkedIn</a></span>
+    </nav>
+    <div class="page">
+    <section id="summary">
+      <h1>Mohd Rizwan</h1>
+      <article id="about">
+        <h3>Unity game developer in Delhi</h3>
+        <ul class="stats">
+          <li><b>50+</b> Unity apps delivered</li>
+          <li><b>25–40%</b> better frame rates</li>
+          <li><b>~30%</b> shorter load times</li>
+        </ul>
+        <p><b>Experience:</b> 4+ years with Unity and C#, currently XR Developer at Simulanis.</p>
+        <p><b>Platforms:</b> desktop, Android, WebGL, VR and mixed reality.</p>
+        <p><b>Good at:</b> gameplay architecture, FishNet multiplayer, performance work and reusable systems.</p>
+        <p><b>Reach me:</b> <a href="mailto:rizwan.razzak333@hotmail.com">rizwan.razzak333@hotmail.com</a> ·
+          <a href="https://www.linkedin.com/in/mohdrizwan333/" target="_blank" rel="noopener">LinkedIn</a> ·
+          <a href="assets/Mohd-Rizwan-resume.pdf" target="_blank" rel="noopener">resume (PDF)</a></p>
+      </article>
+    </section>
+
+    <section id="projects">
+      <h2>Work projects</h2>
+      <article id="p-fire">
+        <h3>Fire simulator</h3>
+        <p class="meta">Mixed reality · multiplayer · Simulanis</p>
+        <div class="media"><img class="shot" src="assets/p-fire.jpg" alt="Illustration of the fire simulator" loading="lazy"></div>
+        <p class="caption">Illustration from my island, not a screenshot of the product.</p>
+        <dl><dt>what it does</dt><dd>Several people train against a fire in one shared mixed reality space.</dd><dt>what I did</dt><dd>Built it with XR Origin and Spatial Cloud Anchors, with synced object spawning.</dd><dt>result</dt><dd>A persistent shared environment with real-time collaboration.</dd></dl>
+      </article>
+      <article id="p-helmet">
+        <h3>Military helmet app</h3>
+        <p class="meta">Mixed reality · WebRTC · Simulanis</p>
+        <div class="media"><img class="shot" src="assets/p-helmet.jpg" alt="Illustration of the military helmet app" loading="lazy"></div>
+        <p class="caption">Illustration from my island, not a screenshot of the product.</p>
+        <dl><dt>what it does</dt><dd>Gives the wearer a live view of what is outside, with voice.</dd><dt>what I did</dt><dd>Integrated low-latency video streaming and voice interaction over WebRTC.</dd><dt>result</dt><dd>Real-time external vision and better situational awareness.</dd></dl>
+      </article>
+      <article id="p-meta">
+        <h3>Metaverse app</h3>
+        <p class="meta">Oculus, Android, desktop · multiplayer · Simulanis</p>
+        <div class="media"><img class="shot" src="assets/p-meta.jpg" alt="Illustration of the metaverse app" loading="lazy"></div>
+        <p class="caption">Illustration from my island, not a screenshot of the product.</p>
+        <dl><dt>what it does</dt><dd>People on different devices share one multiplayer space.</dd><dt>what I did</dt><dd>Developed the cross-platform app with synced real-time interactions.</dd><dt>result</dt><dd>Oculus, Android and desktop users in the same experience.</dd></dl>
+      </article>
+      <article id="p-train">
+        <h3>Training simulations</h3>
+        <p class="meta">VR and mixed reality · enterprise · Simulanis</p>
+        <div class="media"><img class="shot" src="assets/p-train.jpg" alt="Illustration of the training simulations" loading="lazy"></div>
+        <p class="caption">Illustration from my island, not a screenshot of the product.</p>
+        <dl><dt>what it does</dt><dd>Immersive simulations that replace conventional training methods.</dd><dt>what I did</dt><dd>Developed VR and mixed reality training experiences in Unity.</dd><dt>result</dt><dd><b>Up to 80% lower training costs.</b></dd></dl>
+      </article>
+    </section>
+
+    <section id="games">
+      <h2>Games</h2>
+      <article id="knight">
+        <h3>Knight vs Dead</h3>
+        <p class="meta">Shooter · Unity · plays in the browser · prototype</p>
+        <div class="media"><img class="shot" src="assets/knight-vs-dead.png" alt="Knight vs Dead cover art" loading="lazy"></div>
+        <p>A knight against a lot of zombies. They chase you using Unity's NavMesh, show health bars and drop bronze, silver and gold coins. You get an M4, a Martini-Henry and grenades. Still a prototype.</p>
+        <p><a class="btn primary" href="https://misterbeing.itch.io/knight-vs-dead" target="_blank" rel="noopener">play on itch.io ↗</a> <a class="btn" href="https://github.com/misterbeing/SomeZombieShooterGame" target="_blank" rel="noopener">code on GitHub ↗</a></p>
+      </article>
+      <article id="asteroid">
+        <h3>Asteroid 3D</h3>
+        <p class="meta">Shooter · Unity, C# · plays in the browser · in development</p>
+        <div class="media"><img class="shot" src="assets/asteroid-3d.png" alt="Asteroid 3D cover art" loading="lazy"></div>
+        <p>The classic Asteroids, rebuilt fully in 3D. Three spacecraft with their own speed and fire rate, asteroids that fly in at different speeds, screen wrapping, explosions and a score to chase.</p>
+        <p><b>Controls:</b> WASD to move, mouse to aim and shoot.</p>
+        <p><a class="btn primary" href="https://misterbeing.itch.io/asteroid-3d" target="_blank" rel="noopener">play on itch.io ↗</a> <a class="btn" href="https://github.com/misterbeing/Asteroid3D" target="_blank" rel="noopener">code on GitHub ↗</a></p>
+      </article>
+      <article id="ball">
+        <h3>Red Ball Blue Ball</h3>
+        <p class="meta">Endless arcade · Unity, C# · browser, Windows, macOS, Linux · in development</p>
+        <div class="media"><img class="shot" src="assets/red-ball-blue-ball.png" alt="Red Ball Blue Ball cover art" loading="lazy"></div>
+        <p><i>One rule: match the hurdle with the colour of your ball.</i></p>
+        <p>Inspired by Color Switch. Obstacles are generated as you go, the ball changes colour at random, it keeps getting harder, and platforms are pooled and reused to cut memory allocations mid-run.</p>
+        <p><a class="btn primary" href="https://misterbeing.itch.io/endless-ball" target="_blank" rel="noopener">play on itch.io ↗</a></p>
+      </article>
+    </section>
+
+    <section id="work">
+      <h2>Work</h2>
+      <article id="job">
+        <h3>XR Developer at Simulanis</h3>
+        <p class="meta">Noida · June 2022 to now</p>
+        <p>Multiplayer games, XR apps, military simulators and enterprise training software.</p>
+        <h4>Making things run better</h4>
+        <dl><dt>problem</dt><dd>Frame rates and loading times needed work.</dd><dt>what I did</dt><dd>Profiled CPU and memory, refactored code, and moved loading to async with Addressables and Asset Bundles.</dd><dt>result</dt><dd><b>25–40% better frame rates</b> and <b>about 30% shorter loading times</b>.</dd></dl>
+        <h4>Multiplayer, written once</h4>
+        <dl><dt>problem</dt><dd>More than one application needed multiplayer.</dd><dt>what I did</dt><dd>Built a reusable FishNet framework from scratch: lobbies, rooms, spawning, authority, RPCs and state sync.</dd><dt>result</dt><dd>It plugs into multiple applications, so multiplayer goes in much faster.</dd></dl>
+        <h4>Less rebuilding between projects</h4>
+        <dl><dt>what I did</dt><dd>Made shared project frameworks, custom editor tools and deployment pipelines.</dd><dt>result</dt><dd><b>About 50% less development time</b> across multiple projects.</dd></dl>
+      </article>
+      <article id="multiplayer">
+        <h3>FishNet rooms and lobby</h3>
+        <p class="meta">Unity 6 · C# · FishNet</p>
+        <p>A reusable multiplayer framework I designed and built from scratch, so the same base can go into many Unity applications.</p>
+        <ul>
+          <li>Players create or join a room by typing its ID</li>
+          <li>Each room runs in its own scene instance, so rooms don't see each other's objects</li>
+          <li>The server decides spawning, and players pick which character to spawn as</li>
+          <li>Synced player lists, and empty rooms are removed when people disconnect</li>
+          <li>Server and client settings kept in ScriptableObjects, with a headless server build</li>
+        </ul>
+        <p><a class="btn" href="https://github.com/misterbeing/Fishnet-rooms-and-lobby" target="_blank" rel="noopener">code on GitHub ↗</a></p>
+      </article>
+    </section>
+
+    <section id="skills">
+      <h2>Skills</h2>
+      <article id="toolbox">
+        <h3>What I work with</h3>
+        <h4>Gameplay</h4><p>Gameplay systems, state machines, ScriptableObjects, object pooling, physics, animation integration, UI, factory / state / observer patterns, SOLID, coroutines, JSON.</p>
+        <h4>Multiplayer and networking</h4><p>FishNet, lobbies and matchmaking, RPCs, authority, state sync, REST APIs, WebRTC, WebSocket.</p>
+        <h4>Performance</h4><p>Unity Profiler, CPU and frame time, memory and garbage collection, Addressables, Asset Bundles, async loading, debugging and refactoring.</p>
+        <h4>Tools</h4><p>Git and GitHub.</p>
+      </article>
+    </section>
+
+    <section id="school">
+      <h2>School</h2>
+      <article id="study">
+        <h3>Jamia Hamdard, New Delhi</h3>
+        <h4>Master of Computer Applications, 2019 to 2022</h4>
+        <p>Research paper: “Encryption and Decryption Method Using Spectrogram and Steganography”, a technique for protecting data on unsecured media.</p>
+        <h4>Bachelor of Computer Applications, 2016 to 2019</h4>
+        <p>Capstone: a student management system for records, subject allocation and teacher registers.</p>
+      </article>
+    </section>
+
+    <section id="contact">
+      <h2>Contact</h2>
+      <article id="hello">
+        <h3>Say hello</h3>
+        <p>Email is the quickest way: <a href="mailto:rizwan.razzak333@hotmail.com">rizwan.razzak333@hotmail.com</a></p>
+        <p><a href="https://www.linkedin.com/in/mohdrizwan333/" target="_blank" rel="noopener">LinkedIn</a> ·
+          <a href="https://github.com/misterbeing" target="_blank" rel="noopener">GitHub</a> ·
+          <a href="https://misterbeing.itch.io/" target="_blank" rel="noopener">itch.io</a></p>
+        <p><a class="btn" href="assets/Mohd-Rizwan-resume.pdf" target="_blank" rel="noopener">resume (PDF)</a></p>
+      </article>
+    </section>
+    </div>
+  </main>
+
+  <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+  <script type="module" src="js/main.js" onerror="document.documentElement.className=''"></script>
+</body>
+</html>
