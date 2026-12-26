@@ -47,10 +47,11 @@
       <h1>I'm Rizwan.<br>I make games in Unity.</h1>
       <ul class="stats">
         <li><b>50+</b> Unity apps delivered</li>
+        <li><b>10,000+</b> users at once</li>
         <li><b>25–40%</b> better frame rates</li>
         <li><b>~30%</b> shorter load times</li>
       </ul>
-      <p>Instead of a long scroll, I put my stuff on a tiny island. Walk around, poke the arcade machines, kick a crate.</p>
+      <p>Instead of a long scroll, I put my stuff on a tiny island. Walk around, and signs light up as you get close. Poke the arcade machines.</p>
       <button class="feature" data-open="multiplayer">
         <b>FishNet rooms and lobby</b>
         <span>A multiplayer framework I built from scratch: lobbies, rooms, spawning and state sync. <u>read more</u></span>
@@ -92,12 +93,13 @@
         <h3>Unity game developer in Delhi</h3>
         <ul class="stats">
           <li><b>50+</b> Unity apps delivered</li>
+        <li><b>10,000+</b> users at once</li>
           <li><b>25–40%</b> better frame rates</li>
           <li><b>~30%</b> shorter load times</li>
         </ul>
         <p><b>Experience:</b> 4+ years with Unity and C#, currently XR Developer at Simulanis.</p>
         <p><b>Platforms:</b> desktop, Android, WebGL, VR and mixed reality.</p>
-        <p><b>Good at:</b> gameplay architecture, FishNet multiplayer, performance work and reusable systems.</p>
+        <p><b>Good at:</b> gameplay architecture, FishNet multiplayer, VR and mixed reality, performance work and reusable systems.</p>
         <p><b>Reach me:</b> <a href="mailto:rizwan.razzak333@hotmail.com">rizwan.razzak333@hotmail.com</a> ·
           <a href="https://www.linkedin.com/in/mohdrizwan333/" target="_blank" rel="noopener">LinkedIn</a> ·
           <a href="assets/Mohd-Rizwan-resume.pdf" target="_blank" rel="noopener">resume (PDF)</a></p>
@@ -108,31 +110,31 @@
       <h2>Work projects</h2>
       <article id="p-fire">
         <h3>Fire simulator</h3>
-        <p class="meta">Mixed reality · multiplayer · Simulanis</p>
+        <p class="meta">Meta Quest 3S · mixed reality · multiplayer · Simulanis</p>
         <div class="media"><img class="shot" src="assets/p-fire.jpg" alt="Illustration of the fire simulator" loading="lazy"></div>
         <p class="caption">Illustration from my island, not a screenshot of the product.</p>
-        <dl><dt>what it does</dt><dd>Several people train against a fire in one shared mixed reality space.</dd><dt>what I did</dt><dd>Built it with XR Origin and Spatial Cloud Anchors, with synced object spawning.</dd><dt>result</dt><dd>A persistent shared environment with real-time collaboration.</dd></dl>
+        <dl><dt>what it does</dt><dd>A fire drill in your own space. In edit mode you create a room and place the fire, the alarm and the exit. In play mode you, and others who join, press the alarm and put the fire out with a virtual extinguisher before the timer runs out. If you can't, you escape through the exit.</dd><dt>what I did</dt><dd>Built all of it, from the fire particles to the UI. Cloud anchors hold each object in its real spot, and their UUIDs are saved on the headset so the room can be loaded in a later session, then shared with everyone who joins.</dd><dt>hardest part</dt><dd>Working out exactly how cloud anchors behave, then saving them for later sessions.</dd></dl>
       </article>
       <article id="p-helmet">
         <h3>Military helmet app</h3>
-        <p class="meta">Mixed reality · WebRTC · Simulanis</p>
+        <p class="meta">SXR headset · mixed reality · WebRTC · Simulanis</p>
         <div class="media"><img class="shot" src="assets/p-helmet.jpg" alt="Illustration of the military helmet app" loading="lazy"></div>
         <p class="caption">Illustration from my island, not a screenshot of the product.</p>
-        <dl><dt>what it does</dt><dd>Gives the wearer a live view of what is outside, with voice.</dd><dt>what I did</dt><dd>Integrated low-latency video streaming and voice interaction over WebRTC.</dd><dt>result</dt><dd>Real-time external vision and better situational awareness.</dd></dl>
+        <dl><dt>what it does</dt><dd>For crews who can't see well from inside a vehicle, such as a tank. The wearer gets two floating mixed reality screens, a bit like Iron Man's display, showing the connected cameras outside.</dd><dt>what I did</dt><dd>Built it: live video streaming over WebRTC, and my own offline voice command system for switching camera views hands-free.</dd><dt>hardest part</dt><dd>Finding and creating the right plugin for the SXR device.</dd></dl>
       </article>
       <article id="p-meta">
         <h3>Metaverse app</h3>
-        <p class="meta">Oculus, Android, desktop · multiplayer · Simulanis</p>
+        <p class="meta">Oculus, Android, desktop · FishNet · WebRTC · Addressables · Simulanis</p>
         <div class="media"><img class="shot" src="assets/p-meta.jpg" alt="Illustration of the metaverse app" loading="lazy"></div>
         <p class="caption">Illustration from my island, not a screenshot of the product.</p>
-        <dl><dt>what it does</dt><dd>People on different devices share one multiplayer space.</dd><dt>what I did</dt><dd>Developed the cross-platform app with synced real-time interactions.</dd><dt>result</dt><dd>Oculus, Android and desktop users in the same experience.</dd></dl>
+        <dl><dt>what it does</dt><dd>Lets organisations walk their staff, clients or users through very large environments, such as plants and cities, in VR. People explore together, teleport between parts of the map, interact, talk, text chat and use emotes.</dd><dt>what I did</dt><dd>Did most of the work, with the team building the 3D models and UI. That covered the multiplayer and rooms with FishNet, voice over WebRTC, dynamic loading of environments, and API integration that sends logs and data to the backend.</dd><dt>hardest part</dt><dd>Creating the rooms and the underlying tech from scratch, and loading environments and assets on demand with Addressables, because the worlds were far too big to load at once.</dd><dt>result</dt><dd><b>Tested with more than 10,000 users at the same time.</b></dd></dl>
       </article>
       <article id="p-train">
         <h3>Training simulations</h3>
-        <p class="meta">VR and mixed reality · enterprise · Simulanis</p>
+        <p class="meta">Quest 2, 3, 3S and HTC Vive · VR · enterprise · Simulanis</p>
         <div class="media"><img class="shot" src="assets/p-train.jpg" alt="Illustration of the training simulations" loading="lazy"></div>
         <p class="caption">Illustration from my island, not a screenshot of the product.</p>
-        <dl><dt>what it does</dt><dd>Immersive simulations that replace conventional training methods.</dd><dt>what I did</dt><dd>Developed VR and mixed reality training experiences in Unity.</dd><dt>result</dt><dd><b>Up to 80% lower training costs.</b></dd></dl>
+        <dl><dt>what it does</dt><dd>VR training for jobs that are risky or hard to practise for real, such as welding and handling chemicals in a pharma factory. The whole session is scored.</dd><dt>before</dt><dd>People learned from videos, or on real hardware with the risk that brings.</dd><dt>what I did</dt><dd>Built a framework that makes new training modules very quick to create.</dd><dt>result</dt><dd><b>Up to 80% lower training costs.</b> Many people can train at once: with one real tank only a couple could, but in VR everyone gets their own. Complete beginners now get into a tank already knowing a lot.</dd></dl>
       </article>
     </section>
 
@@ -197,6 +199,7 @@
         <h3>What I work with</h3>
         <h4>Gameplay</h4><p>Gameplay systems, state machines, ScriptableObjects, object pooling, physics, animation integration, UI, factory / state / observer patterns, SOLID, coroutines, JSON.</p>
         <h4>Multiplayer and networking</h4><p>FishNet, lobbies and matchmaking, RPCs, authority, state sync, REST APIs, WebRTC, WebSocket.</p>
+        <h4>XR</h4><p>Meta Quest 2, 3 and 3S, HTC Vive, SXR headsets, spatial cloud anchors, device plugins and offline voice commands.</p>
         <h4>Performance</h4><p>Unity Profiler, CPU and frame time, memory and garbage collection, Addressables, Asset Bundles, async loading, debugging and refactoring.</p>
         <h4>Tools</h4><p>Git and GitHub.</p>
       </article>

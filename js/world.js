@@ -1,13 +1,21 @@
 // Builds the island. Everything is boxes, cylinders and canvas textures, no model files.
+//
+// Layout, seen from where you start (looking north):
+//   middle: reflecting pool
+//   north:  the four work projects       west: my games
+//   east:   multiplayer and skills       south (behind you): about, school, contact
 import * as THREE from 'three';
+import { mat, water } from './materials.js';
+import { buildRidges, ridgeHeight } from './terrain.js';
+import { buildFoliage } from './foliage.js';
+import { fire, smoke } from './particles.js';
+import { createHolograms } from './hologram.js';
 
-export const RADIUS = 31;
+export const RADIUS = 40;
+export const SPAWN = { x: 0, z: 16 };
+const POOL = { x: 0, z: -1, r: 5 };
 
-const mats = new Map();
-export function mat(color) {
-  if (!mats.has(color)) mats.set(color, new THREE.MeshLambertMaterial({ color, flatShading: true }));
-  return mats.get(color);
-}
+export { mat };
 
 function add(parent, geo, color, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, typeof color === 'object' ? color : mat(color));
@@ -18,41 +26,48 @@ function add(parent, geo, color, x = 0, y = 0, z = 0) {
 }
 export const box = (p, w, h, d, c, x, y, z) => add(p, new THREE.BoxGeometry(w, h, d), c, x, y, z);
 const cyl = (p, rt, rb, h, c, x, y, z, seg = 8) => add(p, new THREE.CylinderGeometry(rt, rb, h, seg), c, x, y, z);
+const ball = (p, r, c, x, y, z) => add(p, new THREE.SphereGeometry(r, 8, 6), c, x, y, z);
+const flat = (color) => new THREE.MeshBasicMaterial({ color });
 
 function canvasTexture(w, h, draw) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
+  const g = c.getContext('2d');
+  draw(g, w, h);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
+  t.redraw = (next) => { next(g, w, h); t.needsUpdate = true; };
   return t;
 }
 
+const lettering = (lines, bg, fg) => (g, W, H) => {
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const step = H / (lines.length + 0.4);
+  lines.forEach((line, i) => {
+    let size = step * (i ? 0.8 : 1);
+    do { g.font = `${size}px "Patrick Hand", cursive`; size -= 2; } while (g.measureText(line).width > W - 30);
+    g.fillText(line, W / 2, step * (i + 0.72));
+  });
+};
+
 // a flat panel with hand lettering on it
 function board(parent, lines, w, h, x, y, z, bg = '#f6f0e2', fg = '#2b2a28') {
-  const tex = canvasTexture(512, Math.round(512 * h / w), (g, W, H) => {
-    g.fillStyle = bg; g.fillRect(0, 0, W, H);
-    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
-    const step = H / (lines.length + 0.4);
-    lines.forEach((line, i) => {
-      let size = step * (i ? 0.8 : 1);
-      do { g.font = `600 ${size}px "Work Sans", sans-serif`; size -= 2; } while (g.measureText(line).width > W - 30);
-      g.fillText(line, W / 2, step * (i + 0.72));
-    });
-  });
+  const tex = canvasTexture(512, Math.round(512 * h / w), lettering(lines, bg, fg));
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
   m.position.set(x, y, z);
+  m.write = (next) => tex.redraw(lettering(next, bg, fg));
   parent.add(m);
   return m;
 }
 
-function signpost(parent, lines, x, z, rot = 0, y = 2) {
+function signpost(parent, lines, x, z, rot = 0, y = 2, w = 2.5) {
   const g = new THREE.Group();
   g.position.set(x, 0, z); g.rotation.y = rot;
   cyl(g, .09, .11, y, 0x7a5636, 0, y / 2, 0);
-  box(g, 2.5, 1, .14, 0x8d6841, 0, y, .02);
-  board(g, lines, 2.34, .86, 0, y, .1);
+  box(g, w, 1, .14, 0x8d6841, 0, y, .02);
+  board(g, lines, w - .16, .86, 0, y, .1);
   parent.add(g);
   return g;
 }
@@ -61,26 +76,73 @@ function signpost(parent, lines, x, z, rot = 0, y = 2) {
 let seed = 7;
 const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-export function buildWorld(scene) {
+export function buildWorld(scene, fx, reflections) {
   const colliders = [];   // {x, z, r}
   const spots = [];       // {id, x, z, r, verb, name}
   const animated = [];    // (t, dt) => void
+  const keepClear = [];   // rectangles where nothing grows: {x, z, w, d}
   const solid = (x, z, r) => colliders.push({ x, z, r });
-  const group = (x, z, rot = 0) => {
+  // a point inside a group, in world space, for particles to start from
+  const at = (g, x, y, z) => { g.updateMatrixWorld(); return g.localToWorld(new THREE.Vector3(x, y, z)); };
+  const group = (x, z, rot = 0, parent = scene) => {
     const g = new THREE.Group();
     g.position.set(x, 0, z); g.rotation.y = rot;
-    scene.add(g);
+    parent.add(g);
     return g;
   };
+  // signs: holograms that appear when you come close to `focus`
+  const holograms = createHolograms(scene);
+  const vec = (x, y, z) => new THREE.Vector3(x, y, z);
+  const sign = (lines, w, h, x, y, z, focus, range, beam) => holograms.add(lines, w, h, vec(x, y, z), focus, range, beam);
+  // solid circles along a rotated object's local x axis
+  const solidRow = (x, z, rot, offsets, r) => offsets.forEach((o) => solid(x + o * Math.cos(rot), z - o * Math.sin(rot), r));
 
-  // ground
+  // ---- ground and water ----
   cyl(scene, RADIUS + 1.2, RADIUS - 1, 2, 0xd9c08a, 0, -1.05, 0, 40).castShadow = false;
   cyl(scene, RADIUS - .6, RADIUS - .4, .2, 0x8faf68, 0, -.1, 0, 40).castShadow = false;
   const sea = add(scene, new THREE.CircleGeometry(400, 48), 0x6fa6b4, 0, -1.3, 0);
   sea.rotation.x = -Math.PI / 2; sea.castShadow = false;
+  reflections.mirror(sea, .7);
+  scene.add(buildRidges(RADIUS - .5, RADIUS + 19));
 
-  // paths from the middle out to each place
-  const path = (x1, z1, x2, z2) => {
+  // ---- the pool in the middle ----
+  const ripples = water.clone();
+  ripples.repeat.set(3, 3);
+  const pond = add(scene, new THREE.CircleGeometry(POOL.r, 48), new THREE.MeshStandardMaterial({ color: 0x2f6675, roughness: .08, metalness: .25, normalMap: ripples, normalScale: new THREE.Vector2(.14, .14) }), POOL.x, .05, POOL.z);
+  pond.rotation.x = -Math.PI / 2; pond.castShadow = false;
+  reflections.mirror(pond, 1);
+  for (let i = 0; i < 44; i++) {
+    const a = i / 44 * Math.PI * 2;
+    box(scene, .62, .32, .5, i % 2 ? 0xa39c8e : 0xcdbb92, POOL.x + Math.cos(a) * (POOL.r + .2), .12, POOL.z + Math.sin(a) * (POOL.r + .2)).rotation.y = -a + Math.PI / 2;
+  }
+  solid(POOL.x, POOL.z, POOL.r + .45);
+  // a giant headset on a plinth, with a little fountain
+  const plinth = group(POOL.x, POOL.z - .6);
+  cyl(plinth, .9, 1.15, .7, 0x8a8178, 0, .35, 0, 10);
+  cyl(plinth, .14, .18, .4, 0x4a5058, 0, .85, 0);
+  const visor = group(0, 0, 0, plinth);
+  box(visor, 1.9, .85, .7, 0xf6f0e2, 0, 0, 0);
+  box(visor, 1.65, .6, .06, 0x2f3033, 0, 0, .37);
+  box(visor, 1.3, .12, .04, flat(0x6fd0e8), 0, 0, .41);
+  [-1.02, 1.02].forEach((x) => box(visor, .14, .28, .9, 0x2f3033, x, 0, -.3));
+  visor.scale.setScalar(.75);
+  animated.push((t) => { visor.position.y = 1.25 + Math.sin(t * 1.3) * .06; visor.rotation.y = Math.sin(t * .4) * .5; });
+  [-3, 3].forEach((x) => {
+    const jet = { x: POOL.x + x, y: .1, z: POOL.z + .4 };
+    fx.stream(45, () => ({ at: jet, vy: 3.6, jitter: .55, gravity: 6.5, life: 1, size: .13, endSize: .07, colour: 0xeafaff, opacity: .8 }));
+  });
+  // the headline numbers, projected around the far side of the pool as you get close
+  [['50+', 'Unity apps'], ['10,000+', 'users at once'], ['25–40%', 'better fps'], ['~30%', 'shorter loads']].forEach((lines, i) => {
+    const x = (i - 1.5) * 3.1;
+    sign(lines, 2.2, 1.1, x, 2.5, POOL.z - 6.6 + x * x * .05, POOL, 11);
+  });
+
+  // ---- paths from the pool out to each place ----
+  const paths = [];
+  const path = (x2, z2) => {
+    const a = Math.atan2(z2 - POOL.z, x2 - POOL.x);
+    const x1 = POOL.x + Math.cos(a) * (POOL.r + 1), z1 = POOL.z + Math.sin(a) * (POOL.r + 1);
+    paths.push([x1, z1, x2, z2]);
     const len = Math.hypot(x2 - x1, z2 - z1);
     for (let d = 0; d < len; d += .95) {
       const k = d / len;
@@ -90,40 +152,69 @@ export function buildWorld(scene) {
       s.castShadow = false;
     }
   };
-  [[0, -8], [-11, -1], [11, -1], [-10, -10], [10, -10], [-9, 9], [8, 10], [0, 20]].forEach(([x, z]) => path(0, 1, x, z));
+  [[-21.5, -9], [-8.5, -21.5], [8.5, -21.5], [21.5, -9], [-21, 10], [19, 10], [26, 8], [0, 14], [-18, 26], [-7, 32], [11, 30]].forEach(([x, z]) => path(x, z));
 
-  signpost(scene, ['games up ahead ↑', 'work is behind you ↓'], -2.8, 5.5, .25, 1.5);
-  solid(-2.8, 5.5, .35);
+  sign(['walk up to things', 'work ahead ↑   ← games'], 3.6, 1.2, -3.4, 2.4, 13, SPAWN, 5.5);
 
   // ---- arcade cabinets ----
   const loader = new THREE.TextureLoader();
-  board(group(0, -15.2), ['my games'], 6, 1.4, 0, 5, 0, '#c4553d', '#fff8ee');
-  [-3.3, 3.3].forEach((x) => { cyl(scene, .14, .14, 5.8, 0x7a5636, x, 2.9, -15.3); solid(x, -15.3, .3); });
-  [['knight', -5.5, -10.8, .3, 0x6e7f8d], ['asteroid', 0, -12, 0, 0x3f4568], ['ball', 5.5, -10.8, -.3, 0xb5533f]]
-    .forEach(([id, x, z, rot, color]) => {
-      const g = group(x, z, rot);
-      box(g, 2.3, 1.5, 1.5, color, 0, .75, 0);
-      box(g, 2.3, 2, .9, color, 0, 2.4, -.3);
-      box(g, 2.5, .7, 1.35, color, 0, 3.7, -.1);
-      box(g, 2.3, .15, .8, 0x2b2a28, 0, 1.55, .45).rotation.x = .18;
-      cyl(g, .05, .05, .35, 0x222222, -.5, 1.8, .5);
-      add(g, new THREE.SphereGeometry(.13, 8, 6), 0xd8433a, -.5, 2, .5);
-      [0.2, .55].forEach((bx, i) => cyl(g, .12, .12, .1, i ? 0x4f86c6 : 0xe0b23c, bx, 1.68, .52));
-      box(g, 2.1, 1.45, .05, 0x1c1c1f, 0, 2.55, .17);
-      const art = document.querySelector(`#${id} img`), name = document.querySelector(`#${id} h3`).textContent;
-      const tex = loader.load(art.getAttribute('src'));
-      tex.colorSpace = THREE.SRGBColorSpace;
-      const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.95, 1.3), new THREE.MeshBasicMaterial({ map: tex }));
-      screen.position.set(0, 2.55, .21);
-      g.add(screen);
-      board(g, [name], 2.3, .5, 0, 3.7, .59);
-      solid(x, z, 1.4);
-      spots.push({ id, x: x + Math.sin(rot) * 1.7, z: z + Math.cos(rot) * 1.7, r: 1.7, name, verb: 'play' });
-    });
+  sign(['my games'], 3.2, .9, -23, 5.2, 6, { x: -23, z: 8 }, 10, false);
+  [['knight', -29, 8.4, 0x6e7f8d], ['asteroid', -23, 6.5, 0x3f4568], ['ball', -17, 4.6, 0xb5533f]].forEach(([id, x, z, color]) => {
+    const rot = .28;
+    const g = group(x, z, rot);
+    box(g, 2.3, 1.5, 1.5, color, 0, .75, 0);
+    box(g, 2.3, 2, .9, color, 0, 2.4, -.3);
+    box(g, 2.5, .7, 1.35, color, 0, 3.7, -.1);
+    box(g, 2.3, .15, .8, 0x2b2a28, 0, 1.55, .45).rotation.x = .18;
+    cyl(g, .05, .05, .35, 0x222222, -.5, 1.8, .5);
+    ball(g, .13, 0xd8433a, -.5, 2, .5);
+    [0.2, .55].forEach((bx, i) => cyl(g, .12, .12, .1, i ? 0x4f86c6 : 0xe0b23c, bx, 1.68, .52));
+    box(g, 2.1, 1.45, .05, 0x1c1c1f, 0, 2.55, .17);
+    const art = document.querySelector(`#${id} img`), name = document.querySelector(`#${id} h3`).textContent;
+    const tex = loader.load(art.getAttribute('src'));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.95, 1.3), new THREE.MeshBasicMaterial({ map: tex }));
+    screen.position.set(0, 2.55, .21);
+    g.add(screen);
+    board(g, [name], 2.3, .5, 0, 3.7, .59);
+    solid(x, z, 1.4);
+    spots.push({ id, x: x + Math.sin(rot) * 1.9, z: z + Math.cos(rot) * 1.9, r: 1.7, name, verb: 'play' });
+  });
 
-  // ---- about: a little house ----
+  // ---- multiplayer: two terminals wired together, packets going back and forth ----
   {
-    const g = group(-14, -1, Math.PI / 2);
+    const rot = -.3;
+    const g = group(19, 7, rot);
+    const lights = [];
+    [-1.6, 1.6].forEach((x) => {
+      box(g, 1, 2, .9, 0x4a5058, x, 1, 0);
+      for (let i = 0; i < 4; i++) lights.push(box(g, .12, .08, .05, flat(0x8fe388), x - .25, .6 + i * .35, .47));
+    });
+    box(g, 2.2, .07, .07, 0x2b2a28, 0, 1.2, 0);
+    const packets = [0xd8433a, 0x4f86c6].map((c) => box(g, .25, .25, .25, c, 0, 1.2, 0));
+    sign(['FishNet rooms and lobby', 'join by ID · own scene per room'], 3.4, 1.15, 19, 3.4, 7, { x: 19, z: 8 }, 7, false);
+    animated.push((t) => {
+      packets.forEach((p, i) => { p.position.x = Math.sin(t * 1.8 + i * Math.PI) * 1; p.rotation.y = t * 3; });
+      lights.forEach((l, i) => { l.visible = Math.sin(t * 5 + i * 2.3) > -.4; });
+    });
+    solidRow(19, 7, rot, [-1.6, 0, 1.6], .75);
+    spots.push({ id: 'multiplayer', x: 18.4, z: 9.3, r: 1.9, name: 'the lobby framework', verb: 'check' });
+  }
+
+  // ---- skills: chalkboard ----
+  {
+    const rot = -.45;
+    const g = group(28, 4, rot);
+    box(g, 4.3, 2.9, .2, 0x8d6841, 0, 2.2, 0);
+    board(g, ['things I use', 'C#  ·  Unity  ·  FishNet', 'WebRTC  ·  Addressables', 'cloud anchors  ·  XR', 'Profiler  ·  Git'], 4, 2.6, 0, 2.2, .12, '#2f4a3f', '#eef3e8');
+    [-1.8, 1.8].forEach((x) => box(g, .2, 1, .2, 0x6f4e31, x, .4, 0));
+    solidRow(28, 4, rot, [-1.5, 0, 1.5], .8);
+    spots.push({ id: 'skills', x: 26.9, z: 6.4, r: 2, name: 'the chalkboard', verb: 'read' });
+  }
+
+  // ---- about: a little house (behind the start) ----
+  {
+    const g = group(-21, 23, .35);
     box(g, 4.4, 2.6, 3.4, 0xe8dcc0, 0, 1.3, 0);
     const roof = cyl(g, 0, 3.6, 1.9, 0xb5533f, 0, 3.5, 0, 4);
     roof.rotation.y = Math.PI / 4; roof.scale.z = .82;
@@ -131,70 +222,15 @@ export function buildWorld(scene) {
     box(g, 1.1, .9, .1, 0x9cc9d6, 1, 1.5, 1.72);
     box(g, .1, .9, .14, 0x6f4e31, 1, 1.5, 1.73);
     box(g, .5, 1.2, .5, 0x8a8178, 1.3, 3.6, -.6);
-    for (let i = 0; i < 3; i++) {
-      const puff = add(g, new THREE.IcosahedronGeometry(.28, 0), 0xf4f1ea, 1.3, 4.4, -.6);
-      puff.castShadow = false;
-      animated.push((t) => {
-        const k = (t * .25 + i / 3) % 1;
-        puff.position.set(1.3 + k * .8, 4.3 + k * 2, -.6);
-        puff.scale.setScalar(.4 + Math.sin(k * Math.PI));
-      });
-    }
-    signpost(scene, ['about me'], -11, 2.2, .7, 1.4);
-    solid(-14, -1, 2.3); solid(-14, -2.2, 2); solid(-14, .4, 2); solid(-11, 2.2, .35);
-    spots.push({ id: 'about', x: -11.6, z: -.4, r: 1.9, name: 'about me', verb: 'knock' });
-  }
-
-  // ---- work: tent, headset on a table, a fire you can't stop looking at ----
-  {
-    const g = group(13.5, -1.5, -Math.PI / 2);
-    const tent = cyl(g, 0, 3, 2.6, 0x7d8456, 0, 1.3, -.8, 4);
-    tent.rotation.y = Math.PI / 4;
-    box(g, 2, .12, 1, 0x8d6841, 0, 1, 1.7);
-    [[-.85, 1.3], [.85, 1.3], [-.85, 2.1], [.85, 2.1]].forEach(([x, z]) => box(g, .12, 1, .12, 0x6f4e31, x, .5, z));
-    box(g, .75, .38, .42, 0x2f3033, -.35, 1.25, 1.7);
-    box(g, .6, .2, .04, 0x4f86c6, -.35, 1.27, 1.93);
-    const flames = [0xe8742c, 0xf2b23a, 0xd9482b].map((c, i) =>
-      cyl(g, 0, .28 - i * .05, .8, c, 2.1 + (i - 1) * .18, .45, 1.2 + (i % 2) * .15, 5));
-    animated.push((t) => flames.forEach((f, i) => { f.scale.y = 1 + Math.sin(t * 9 + i * 2) * .25; }));
-    for (let i = 0; i < 6; i++) add(g, new THREE.DodecahedronGeometry(.18), 0x8a8178, 2.1 + Math.cos(i) * .55, .1, 1.25 + Math.sin(i) * .55);
-    signpost(scene, ['day job', 'XR @ Simulanis'], 11, -4.3, -.5);
-    solid(13.5, -1.5, 2.2); solid(11.8, -1.5, 1.1); solid(12.3, .6, .7); solid(11, -4.3, .35);
-    spots.push({ id: 'work', x: 10.5, z: -1.5, r: 1.8, name: 'work stuff', verb: 'look at' });
-  }
-
-  // ---- multiplayer: two terminals wired together, packets going back and forth ----
-  {
-    const g = group(-10, 10, .5);
-    const lights = [];
-    [-1.6, 1.6].forEach((x) => {
-      box(g, 1, 2, .9, 0x4a5058, x, 1, 0);
-      for (let i = 0; i < 4; i++) lights.push(box(g, .12, .08, .05, new THREE.MeshBasicMaterial({ color: 0x8fe388 }), x - .25, .6 + i * .35, .47));
-    });
-    box(g, 2.2, .07, .07, 0x2b2a28, 0, 1.2, 0);
-    const packets = [0xd8433a, 0x4f86c6].map((c) => box(g, .25, .25, .25, c, 0, 1.2, 0));
-    board(g, ['multiplayer', 'FishNet rooms + lobby'], 2.6, .9, 0, 2.75, 0);
-    animated.push((t) => {
-      packets.forEach((p, i) => { p.position.x = Math.sin(t * 1.8 + i * Math.PI) * 1; p.rotation.y = t * 3; });
-      lights.forEach((l, i) => { l.visible = Math.sin(t * 5 + i * 2.3) > -.4; });
-    });
-    [-1.6, 0, 1.6].forEach((x) => solid(-10 + x * Math.cos(.5), 10 - x * Math.sin(.5), .75));
-    spots.push({ id: 'multiplayer', x: -9, z: 8.2, r: 1.9, name: 'the lobby framework', verb: 'check' });
-  }
-
-  // ---- skills: chalkboard ----
-  {
-    const g = group(-11, -11.5, .65);
-    box(g, 4.3, 2.7, .2, 0x8d6841, 0, 2.1, 0);
-    board(g, ['things I use', 'C#  ·  Unity', 'FishNet  ·  WebRTC', 'Profiler  ·  Git'], 4, 2.4, 0, 2.1, .12, '#2f4a3f', '#eef3e8');
-    [-1.8, 1.8].forEach((x) => box(g, .2, 1, .2, 0x6f4e31, x, .4, 0));
-    [-1.5, 0, 1.5].forEach((x) => solid(-11 + x * Math.cos(.65), -11.5 - x * Math.sin(.65), .8));
-    spots.push({ id: 'skills', x: -9.7, z: -9.8, r: 2, name: 'the chalkboard', verb: 'read' });
+    smoke(fx, at(g, 1.3, 4.3, -.6), 6, .35);
+    sign(['about me'], 2.2, .8, -18.2, 3, 24.6, { x: -20, z: 25 }, 8);
+    solidRow(-21, 23, .35, [-1.4, 0, 1.4], 1.9);
+    spots.push({ id: 'about', x: -19.9, z: 26, r: 2, name: 'about me', verb: 'knock' });
   }
 
   // ---- school: stack of books ----
   {
-    const g = group(11.5, -11, -.6);
+    const g = group(-7.5, 30, .2);
     [0x4f6d8f, 0xb5533f, 0x5f8260, 0xc99a3f].forEach((c, i) => {
       const b = new THREE.Group();
       box(b, 2.6 - i * .2, .5, 1.8, c, 0, 0, 0);
@@ -204,128 +240,246 @@ export function buildWorld(scene) {
     });
     box(g, 1.3, .12, 1.3, 0x2b2a28, 0, 2.55, 0).rotation.y = .5;
     cyl(g, .4, .45, .35, 0x2b2a28, 0, 2.35, 0);
-    signpost(scene, ['school', 'BCA → MCA'], 8.8, -11.8, -.2);
-    solid(11.5, -11, 1.6); solid(8.8, -11.8, .35);
-    spots.push({ id: 'school', x: 10.3, z: -9.3, r: 1.9, name: 'school days', verb: 'flip through' });
+    sign(['school', 'BCA → MCA'], 2.4, 1.1, -7.5, 4.1, 30, { x: -7, z: 32 }, 7, false);
+    solid(-7.5, 30, 1.6);
+    spots.push({ id: 'school', x: -7, z: 32.4, r: 1.9, name: 'school days', verb: 'flip through' });
   }
 
   // ---- contact: mailbox ----
   {
-    const g = group(9, 10.5, -.6);
+    const g = group(11, 29, -.2);
     box(g, .18, 1.2, .18, 0x6f4e31, 0, .6, 0);
     box(g, .8, .6, 1.2, 0xc4553d, 0, 1.45, 0);
     const top = cyl(g, .4, .4, 1.2, 0xc4553d, 0, 1.75, 0, 10);
     top.rotation.x = Math.PI / 2;
     const flag = box(g, .08, .7, .12, 0xe0b23c, .46, 1.9, -.2);
     animated.push((t) => { flag.rotation.x = Math.sin(t * 2) * .12; });
-    signpost(scene, ['say hello'], 11.4, 9.6, -.6, 1.4);
-    solid(9, 10.5, .7); solid(11.4, 9.6, .35);
-    spots.push({ id: 'contact', x: 8.3, z: 9.4, r: 1.8, name: 'the mailbox', verb: 'open' });
+    sign(['say hello'], 2.2, .8, 11, 3.2, 29, { x: 11, z: 31 }, 7, false);
+    solid(11, 29, .7);
+    spots.push({ id: 'contact', x: 10.8, z: 30.8, r: 1.8, name: 'the mailbox', verb: 'open' });
   }
 
-  // ---- work projects: a little scene for each, along the south shore ----
-  const Z = 23;
-  board(group(0, Z - 4.2), ['work projects'], 5, 1.1, 0, 4.4, 0, '#c4553d', '#fff8ee');
-  [-2.8, 2.8].forEach((x) => { cyl(scene, .12, .12, 5, 0x7a5636, x, 2.5, Z - 4.3); solid(x, Z - 4.3, .3); });
+  // ---- day job: tent and campfire in front of the projects ----
+  {
+    const g = group(0, -17);
+    const tent = cyl(g, 0, 2.6, 2.4, 0x7d8456, 0, 1.2, -.6, 4);
+    tent.rotation.y = Math.PI / 4;
+    fire(fx, at(g, 2.6, .2, 1), .45);
+    smoke(fx, at(g, 2.6, 1.3, 1), 3, .3);
+    for (let i = 0; i < 6; i++) add(g, new THREE.DodecahedronGeometry(.18), 0x8a8178, 2.6 + Math.cos(i) * .55, .1, 1.05 + Math.sin(i) * .55);
+    sign(['day job', 'XR @ Simulanis'], 2.6, 1.1, 0, 3.7, -16, { x: 0, z: -14 }, 7, false);
+    solid(0, -17.5, 2); solid(2.6, -16, .7);
+    spots.push({ id: 'work', x: 0, z: -13.9, r: 1.8, name: 'work stuff', verb: 'look at' });
+  }
 
+  // ---------- work projects ----------
   const headset = (parent, x, y, z) => {
     box(parent, .46, .2, .18, 0x2f3033, x, y, z);
     box(parent, .34, .1, .03, 0x6fd0e8, x, y, z + .1);
   };
   const person = (parent, x, z, shirt, rot = 0) => {
-    const p = new THREE.Group();
-    p.position.set(x, .2, z); p.rotation.y = rot;
+    const p = group(x, z, rot, parent);
+    p.position.y = .2;
     [-.13, .13].forEach((k) => box(p, .16, .42, .18, 0x3d4a63, k, .21, 0));
     box(p, .48, .5, .3, shirt, 0, .67, 0);
     box(p, .38, .36, .34, 0xc58c62, 0, 1.11, 0);
     box(p, .42, .12, .38, 0x231b17, 0, 1.33, 0);
     headset(p, 0, 1.15, .2);
-    parent.add(p);
     return p;
   };
-  const stage = (id, x, label, color) => {
-    const g = group(x, Z);
-    box(g, 6.4, .2, 4.2, color, 0, .1, 0);
-    signpost(g, [label], 0, -1.9, 0, 3);
-    [-2.2, 0, 2.2].forEach((k) => solid(x + k, Z - .2, 1.35));
-    spots.push({ id, x, z: Z + 2.8, r: 2, name: label, verb: 'see' });
+  const stage = (id, x, z, label, color) => {
+    const g = group(x, z);
+    box(g, 8.4, .2, 5.2, color, 0, .1, 0);
+    sign([label], 3.4, .85, x, 4.4, z - 1.8, { x, z }, 9.5, false);
+    [-2.8, 0, 2.8].forEach((k) => solid(x + k, z - .2, 1.65));
+    keepClear.push({ x, z, w: 8.4, d: 5.2 });
+    spots.push({ id, x, z: z + 3.6, r: 2.1, name: label, verb: 'see' });
     return g;
   };
 
-  // fire simulator: two people in headsets, one fire, one shared anchor
+  // fire simulator: place things in edit mode, then raise the alarm and beat the timer
   {
-    const g = stage('p-fire', -13.5, 'fire simulator', 0x8a8178);
-    box(g, 1.3, .9, 1, 0x6f4e31, 1.5, .65, -.2);
-    const flames = [0xe8742c, 0xf2b23a, 0xd9482b, 0xf2b23a].map((c, i) => cyl(g, 0, .34, 1, c, 1.1 + i * .27, 1.55, -.2 + (i % 2) * .25, 5));
-    const smoke = [0, 1, 2].map(() => add(g, new THREE.IcosahedronGeometry(.3, 0), 0x77726c, 1.5, 2.4, -.2));
-    person(g, -1.6, .5, 0xc4553d, Math.PI / 2);
-    person(g, -.9, -.8, 0xe0b23c, 1.2);
-    box(g, .22, .5, .22, 0xc4332d, -1.25, .9, .5);
-    const spray = Array.from({ length: 9 }, () => add(g, new THREE.IcosahedronGeometry(.1, 0), 0xf4f6f8));
-    const pin = cyl(g, .28, 0, .55, 0x4f86c6, .2, 2.3, .9, 4);
+    const g = stage('p-fire', -24, -12, 'fire simulator', 0x8a8178);
+    box(g, 1.3, .9, 1, 0x6f4e31, 1.4, .65, -.2);
+    fire(fx, at(g, 1.4, 1.15, -.15), .95);
+    smoke(fx, at(g, 1.4, 2.3, -.15), 7, .45);
+    const nozzle = at(g, -1.25, 1.05, .6);
+    fx.stream(90, (t) => ({ at: nozzle, spread: .08, vx: 3.3 + Math.sin(t * 3) * .5, vy: 1.5, vz: -1.05 + Math.sin(t * 2.1) * .5, jitter: .5, gravity: 4, drag: .6, life: .75, size: .12, endSize: .5, colour: 0xffffff, fadeTo: 0xdfe6ee, opacity: .85 }));
+    person(g, -1.7, .6, 0xc4553d, Math.PI / 2);
+    person(g, -1, -.9, 0xe0b23c, 1.2);
+    box(g, .22, .5, .22, 0xc4332d, -1.35, .9, .6);
+    // alarm
+    cyl(g, .07, .07, 1.3, 0x4a5058, -3.5, .85, -1);
+    box(g, .5, .6, .24, 0xc4332d, -3.5, 1.6, -1);
+    const lamp = ball(g, .17, flat(0xff5a3c), -3.5, 2.05, -1);
+    // exit
+    [2.95, 3.85].forEach((x) => box(g, .12, 1.9, .16, 0xf6f0e2, x, 1.15, -1.6));
+    box(g, 1.02, .12, .16, 0xf6f0e2, 3.4, 2.1, -1.6);
+    box(g, .78, 1.82, .06, 0x3f7d55, 3.4, 1.11, -1.6);
+    board(g, ['EXIT'], .9, .36, 3.4, 2.42, -1.52, '#2f7d4a', '#ffffff');
+    // a cloud anchor over everything that was placed
+    const pins = [[1.4, 3.2, -.2], [-3.5, 2.75, -1], [3.4, 3.1, -1.6]].map(([x, y, z]) => {
+      const pin = cyl(g, .24, 0, .46, 0x4f86c6, x, y, z, 4);
+      pin.userData.y = y;
+      return pin;
+    });
+    sign(['cloud anchors'], 1.7, .45, -27, 1, -9.6, { x: -24, z: -12 }, 8, false);
+    const timer = sign(['0:45'], 1.3, .7, -21, 1.1, -9.6, { x: -24, z: -12 }, 8, false);
+    let shown = 45;
     animated.push((t) => {
-      flames.forEach((f, i) => { f.scale.y = 1 + Math.sin(t * 9 + i * 2) * .28; });
-      smoke.forEach((s, i) => { const k = (t * .3 + i / 3) % 1; s.position.set(1.5 + k * .6, 2.1 + k * 1.7, -.2); s.scale.setScalar(.3 + Math.sin(k * Math.PI)); });
-      spray.forEach((s, i) => { const k = (t * 1.4 + i / 9) % 1; s.position.set(-1.1 + k * 2.2, .95 + Math.sin(k * Math.PI) * .55, .5 - k * .65 + Math.sin(i * 5) * k * .2); s.scale.setScalar(.4 + k); });
-      pin.rotation.y = t * 2; pin.position.y = 2.3 + Math.sin(t * 3) * .12;
+      lamp.visible = (t * 2.5) % 1 < .6;
+      pins.forEach((p, i) => { p.rotation.y = t * 2; p.position.y = p.userData.y + Math.sin(t * 3 + i * 2) * .1; });
+      const left = 45 - Math.floor(t % 46);
+      if (left !== shown) { shown = left; timer.write([`0:${String(left).padStart(2, '0')}`]); }
     });
   }
 
-  // helmet: camera on the helmet, live picture on the screen inside
+  // helmet: tank cameras feeding two floating screens, switched by voice
   {
-    const g = stage('p-helmet', -4.5, 'military helmet', 0x9a8c66);
-    cyl(g, .12, .2, 1.1, 0x4a5058, -1.8, .75, .2);
-    add(g, new THREE.SphereGeometry(.8, 9, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0x66703f, -1.8, 1.45, .2);
-    cyl(g, .9, .9, .1, 0x545d34, -1.8, 1.42, .2, 10);
-    box(g, .34, .26, .34, 0x2f3033, -1.8, 2.3, .4);
-    add(g, new THREE.SphereGeometry(.09, 8, 6), 0x6fd0e8, -1.8, 2.3, .62);
-    box(g, 2.5, 1.7, .16, 0x2f3033, 1.6, 1.7, -.2);
-    box(g, .2, .9, .2, 0x2f3033, 1.6, .6, -.2);
-    box(g, 2.25, 1.45, .04, 0x1f3a2c, 1.6, 1.7, -.1);
-    [[1, 1.35, .5], [1.6, 1.55, .9], [2.3, 1.4, .6]].forEach(([x, y, h]) => box(g, .45, h, .03, 0x4f8a5e, x, y, -.06));
-    const scan = box(g, 2.2, .05, .02, new THREE.MeshBasicMaterial({ color: 0x8fe388 }), 1.6, 1.7, -.03);
-    const bits = Array.from({ length: 6 }, () => box(g, .16, .16, .16, 0x6fd0e8));
+    const g = stage('p-helmet', -9.5, -26, 'military helmet', 0x9a8c66);
+    // tank
+    [-.62, .62].forEach((z) => {
+      box(g, 2.3, .42, .36, 0x2f3033, -2.4, .42, z - .4);
+      for (let i = 0; i < 4; i++) cyl(g, .19, .19, .4, 0x4a5058, -3.3 + i * .6, .42, z - .4).rotation.x = Math.PI / 2;
+    });
+    box(g, 2.1, .46, 1.2, 0x66703f, -2.4, .8, -.4);
+    box(g, 1.05, .4, .9, 0x545d34, -2.55, 1.22, -.4);
+    cyl(g, .09, .09, 1.4, 0x545d34, -1.4, 1.22, -.4).rotation.z = Math.PI / 2;
+    box(g, .24, .2, .24, 0x2f3033, -2.55, 1.52, -.15);
+    ball(g, .07, flat(0x6fd0e8), -2.55, 1.52, 0);
+    // the wearer's helmet
+    cyl(g, .1, .16, 1, 0x4a5058, -.1, .7, 1.3);
+    add(g, new THREE.SphereGeometry(.55, 9, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0x66703f, -.1, 1.25, 1.3);
+    cyl(g, .62, .62, .08, 0x545d34, -.1, 1.23, 1.3, 10);
+    box(g, .8, .2, .1, 0x2f3033, -.1, 1.2, 1.85);
+    const feed = (label, sky) => canvasTexture(256, 176, (c, W, H) => {
+      c.fillStyle = sky; c.fillRect(0, 0, W, H);
+      c.fillStyle = '#7f9a5a'; c.fillRect(0, H * .6, W, H * .4);
+      c.fillStyle = '#4f6b3c';
+      [[30, 70], [80, 45], [190, 80], [225, 50]].forEach(([x, h]) => { c.beginPath(); c.moveTo(x - 18, H * .65); c.lineTo(x, H * .65 - h); c.lineTo(x + 18, H * .65); c.fill(); });
+      c.strokeStyle = '#eef3e8'; c.lineWidth = 2; c.strokeRect(W / 2 - 22, H / 2 - 22, 44, 44);
+      c.fillStyle = '#10211a'; c.fillRect(0, 0, W, 30);
+      c.fillStyle = '#8fe388'; c.font = '22px "Patrick Hand", cursive'; c.fillText(label, 10, 22);
+    });
+    const screens = [['CAM 1 · front', '#a9cdd6', 1.15, .25], ['CAM 2 · rear', '#d9c7a0', 3.05, -.25]].map(([label, sky, x, turn]) => {
+      const v = group(x, -.1, turn, g);
+      v.position.y = 2;
+      const frame = box(v, 1.8, 1.3, .06, flat(0x4a5058), 0, 0, 0);
+      const picture = new THREE.Mesh(new THREE.PlaneGeometry(1.66, 1.16), new THREE.MeshBasicMaterial({ map: feed(label, sky) }));
+      picture.position.z = .04;
+      v.add(picture);
+      return { v, frame };
+    });
+    const voice = sign(['“show rear camera”'], 2.5, .6, -7.9, .9, -23.6, { x: -9.5, z: -26 }, 8, false);
+    const bits = Array.from({ length: 6 }, () => box(g, .13, .13, .13, flat(0x6fd0e8)));
+    let view = 0;
     animated.push((t) => {
-      scan.position.y = 1.02 + ((t * .5) % 1) * 1.36;
-      bits.forEach((b, i) => { const k = (t * .7 + i / 6) % 1; b.position.set(-1.4 + k * 1.7, 2.3 + Math.sin(k * Math.PI) * .7 - k * .5, .4 - k * .4); b.rotation.set(t * 3, t * 2, 0); });
+      const now = Math.floor(t / 2.5) % 2;
+      if (now !== view) { view = now; voice.write([view ? '“show front camera”' : '“show rear camera”']); }
+      screens.forEach(({ v, frame }, i) => {
+        const on = i === view;
+        v.position.y = 2 + Math.sin(t * 1.6 + i * 2) * .07;
+        v.scale.setScalar(on ? 1.08 : .92);
+        frame.material.color.set(on ? 0x6fd0e8 : 0x4a5058);
+      });
+      const to = view ? 3.05 : 1.15;
+      bits.forEach((b, i) => { const k = (t * .7 + i / 6) % 1; b.position.set(-2.5 + k * (to + 2.5), 1.6 + Math.sin(k * Math.PI) * 1.4 + k * .3, -.15); b.rotation.set(t * 3, t * 2, 0); });
     });
   }
 
-  // metaverse: headset, phone and desktop, all in one room
+  // metaverse: a huge world (city and plant), teleport pads, chat, 10,000+ people
   {
-    const g = stage('p-meta', 4.5, 'metaverse app', 0x7b7396);
-    const ring = add(g, new THREE.TorusGeometry(1.15, .07, 6, 32), 0x6fd0e8, 0, .3, -.1);
-    ring.rotation.x = Math.PI / 2;
-    const avatars = [0xc4553d, 0xe0b23c, 0x5f8260].map((c, i) => person(g, Math.cos(i * 2.1 + .5) * .7, Math.sin(i * 2.1 + .5) * .7 - .1, c));
-    headset(g, -2.4, 1.3, .9); box(g, .12, 1, .12, 0x6f4e31, -2.4, .7, .9);
-    box(g, .55, 1, .09, 0x2b2a28, 2.4, .9, .9); box(g, .45, .8, .03, 0x6fd0e8, 2.4, .9, .96);
-    box(g, 1.2, .8, .09, 0x2b2a28, 0, .95, 1.55).rotation.x = -.15; box(g, 1.05, .65, .03, 0x6fd0e8, 0, .96, 1.61).rotation.x = -.15;
-    const ends = [[-2.4, .9], [2.4, .9], [0, 1.55]];
-    const bits = ends.map(() => box(g, .14, .14, .14, 0xf6f0e2));
-    animated.push((t) => {
-      avatars.forEach((a, i) => { a.position.y = .3 + Math.abs(Math.sin(t * 2.5 + i)) * .22; a.rotation.y = Math.sin(t + i * 2) * .6; });
-      bits.forEach((b, i) => { const k = (t * .8 + i / 3) % 1; b.position.set(ends[i][0] * (1 - k), 1.2 + Math.sin(k * Math.PI) * .9, ends[i][1] * (1 - k)); });
+    const g = stage('p-meta', 9.5, -26, 'metaverse app', 0x7b7396);
+    // city on the left
+    [[-3.7, 1.5], [-3, 2.3], [-2.3, 1.1], [-1.6, 1.8]].forEach(([x, h]) => {
+      box(g, .6, h, .6, h > 1.7 ? 0x6f8796 : 0xe8dcc0, x, .2 + h / 2, -1.6);
+      for (let y = .5; y < h; y += .4) box(g, .4, .14, .03, flat(0xffe6a0), x, y, -1.28);
     });
+    // plant on the right
+    [2.2, 3].forEach((x) => { cyl(g, .36, .36, 1.3, 0xa39c8e, x, .85, -1.6, 10); ball(g, .36, 0xa39c8e, x, 1.5, -1.6); });
+    box(g, 1.2, .1, .1, 0x4a5058, 2.6, 1.1, -1.2);
+    cyl(g, .16, .22, 2.2, 0xc4553d, 3.8, 1.3, -1.6);
+    smoke(fx, at(g, 3.8, 2.5, -1.6), 4, .28);
+    // two teleport pads and someone hopping between them
+    const pads = [[-2.6, .7], [2.6, .7]].map(([x, z]) => {
+      cyl(g, .62, .7, .12, 0x2f3033, x, .26, z, 16);
+      const ring = add(g, new THREE.TorusGeometry(.55, .05, 6, 24), flat(0x6fd0e8), x, .36, z);
+      ring.rotation.x = Math.PI / 2;
+      return { x, z, world: at(g, x, .5, z) };
+    });
+    const traveller = person(g, pads[0].x, pads[0].z, 0x4f86c6);
+    let pad = 0;
+    animated.push((t) => {
+      const now = Math.floor(t / 2.2) % 2;
+      if (now === pad) return;
+      pad = now;
+      traveller.position.set(pads[pad].x, .3, pads[pad].z);
+      pads.forEach((p) => fx.burst(28, () => ({ at: p.world, spread: .7, vy: 2.4, jitter: .5, drag: 1, life: .8, size: .16, endSize: .04, colour: 0x8fe8f4, glow: true })));
+    });
+    const crowd = [[-.8, .3, 0xc4553d, .5], [0, -.6, 0xe0b23c, 0], [.8, .3, 0x5f8260, -.5], [-.3, 1.2, 0xb9a1e8, .2], [.6, -.9, 0xee7b5a, -.2]].map(([x, z, c, r]) => {
+      const p = person(g, x, z, c, r);
+      p.scale.setScalar(.85);
+      return p;
+    });
+    const bubbles = [['hi!', -.8, .3], ['follow me', .1, -.6], ['wow', .9, .3]].map(([text, x, z]) => sign([text], 1, .45, 9.5 + x, 2.05, -26 + z, { x: 9.5, z: -26 }, 8, false));
+    animated.push((t) => {
+      crowd.forEach((p, i) => { p.position.y = .2 + Math.max(0, Math.sin(t * 2.5 + i * 1.7)) * .22; });
+      bubbles.forEach((b, i) => { b.on = Math.floor(t * .8 + i * 1.3) % 3 === 0; });
+    });
+    sign(['10,000+ users at once'], 3, .7, 9.5, 1, -23.2, { x: 9.5, z: -26 }, 8, false);
   }
 
-  // training: practise on a hologram instead of the real machine
+  // training: welding, chemical handling, and a score at the end
   {
-    const g = stage('p-train', 13.5, 'VR training', 0x6f8796);
-    person(g, -1.6, .4, 0x4f86c6, 1.3);
-    cyl(g, 1, 1.15, .35, 0x4a5058, 1.1, .37, 0, 10);
-    const holo = new THREE.MeshBasicMaterial({ color: 0x8fe8f4, wireframe: true });
-    const gear = add(g, new THREE.TorusGeometry(.75, .22, 6, 12), holo, 1.1, 1.65, 0);
-    const core = add(g, new THREE.IcosahedronGeometry(.4, 0), holo, 1.1, 1.65, 0);
-    const tick = new THREE.Group();
-    box(tick, .14, .34, .08, 0x5fbf63, -.14, -.05, 0).rotation.z = .8;
-    box(tick, .14, .66, .08, 0x5fbf63, .14, .05, 0).rotation.z = -.6;
-    tick.position.set(-.2, 2.1, .3); g.add(tick);
-    animated.push((t) => { gear.rotation.z = t * .8; core.rotation.set(t, t * 1.4, 0); tick.scale.setScalar((t % 3) < 2 ? 1 : .01); });
+    const g = stage('p-train', 24, -12, 'VR training', 0x6f8796);
+    person(g, -3.2, .6, 0x4f86c6, 1.3);
+    box(g, 1.1, .5, .8, 0x4a5058, -1.9, .45, .8);
+    [-2.1, -1.7].forEach((x) => box(g, .36, .06, .55, 0x8a8178, x, .74, .8));
+    box(g, .07, .42, .07, 0x2b2a28, -2.08, 1, .8).rotation.z = .7;
+    const weld = at(g, -1.9, .8, .8);
+    const arc = ball(g, .08, flat(0xdff6ff), -1.9, .8, .8);
+    const welding = (t) => (t % 3.2) < 2.2;   // short pauses, like real tacking
+    fx.stream(110, (t) => welding(t) && { at: weld, vy: 1.8, jitter: 3.4, gravity: 9, floor: .22, life: .7, size: .08, endSize: .03, colour: 0xfff3b0, fadeTo: 0xff6a1a, glow: true });
+    fx.stream(30, (t) => welding(t) && { at: weld, spread: .05, life: .1, size: .7, colour: 0x9fd8ff, opacity: .8, glow: true });
+    // chemical bench
+    person(g, .2, -.4, 0xf6f0e2, .7);
+    box(g, 2, .12, .9, 0xf6f0e2, 1.4, .95, .5);
+    [.55, 2.25].forEach((x) => box(g, .12, .8, .7, 0x4a5058, x, .55, .5));
+    [[.8, 0x5fbf63], [1.4, 0xb9a1e8], [2, 0xe0b23c]].forEach(([x, c]) => {
+      cyl(g, .09, .24, .36, c, x, 1.19, .5);
+      cyl(g, .08, .08, .26, 0x9cc9d6, x, 1.48, .5);
+      const mouth = at(g, x, 1.65, .5);
+      fx.stream(7, () => ({ at: mouth, spread: .06, vy: .8, jitter: .2, life: 1.1, size: .1, endSize: .24, colour: c, opacity: .7 }));
+    });
+    sign(['chemical handling'], 2, .5, 25.4, .9, -9.6, { x: 24, z: -12 }, 8, false);
+    sign(['welding'], 1.3, .5, 22.1, .9, -9.6, { x: 24, z: -12 }, 8, false);
+    const score = sign(['score 0'], 1.8, .8, 27, 2.5, -13.4, { x: 24, z: -12 }, 8, false);
+    let value = -1;
+    animated.push((t) => {
+      arc.visible = welding(t);
+      const next = Math.min(96, Math.floor((t % 7) * 24));
+      if (next !== value) { value = next; score.write([`score ${value}`]); }
+    });
+    sign(['Quest 2 · 3 · 3S · Vive'], 2.8, .55, 24, 3.3, -13.6, { x: 24, z: -12 }, 8, false);
   }
 
-  // trees, rocks, grass tufts
-  const trees = [[-19, -8], [-17, -14], [-6, -19], [6, -20], [17, -13], [20, -5], [19, 7], [15, 14], [21, 17], [-22, 16], [-16, 14], [-20, 6], [-19, 1], [17, -9], [-4, -18], [-15, -9], [14, 8]];
-  trees.forEach(([x, z], i) => {
+  // ---------- scenery ----------
+  const paved = (x, z, margin) => paths.some(([x1, z1, x2, z2]) => {
+    const dx = x2 - x1, dz = z2 - z1;
+    const k = THREE.MathUtils.clamp(((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz), 0, 1);
+    return Math.hypot(x - x1 - dx * k, z - z1 - dz * k) < .65 + margin;
+  });
+  // is this spot clear of paths, buildings and platforms?
+  const free = (x, z, margin) =>
+    colliders.every((c) => Math.hypot(x - c.x, z - c.z) > c.r + margin) &&
+    !paved(x, z, margin) &&
+    !keepClear.some((r) => Math.abs(x - r.x) < r.w / 2 + margin && Math.abs(z - r.z) < r.d / 2 + margin);
+
+  // a ring of trees near the shore
+  for (let i = 0; i < 28; i++) {
+    const a = i / 28 * Math.PI * 2 + rand() * .12, d = 35 + rand() * 3.5;
+    const x = Math.cos(a) * d, z = Math.sin(a) * d;
+    if (!free(x, z, 1.4)) continue;
     const g = group(x, z, rand() * 6);
     const s = .8 + rand() * .5;
     g.scale.setScalar(s);
@@ -337,52 +491,94 @@ export function buildWorld(scene) {
       add(g, new THREE.IcosahedronGeometry(1.25, 0), 0x7fa152, 0, 2.3, 0);
     }
     solid(x, z, .5 * s);
-  });
-  for (let i = 0; i < 260; i++) {
+  }
+  for (let i = 0; i < 22; i++) {
     const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * (RADIUS - 1.5);
     const x = Math.cos(a) * d, z = Math.sin(a) * d;
-    if (i < 18) add(scene, new THREE.DodecahedronGeometry(.15 + rand() * .3), 0xa39c8e, x, .08, z).rotation.set(rand(), rand(), 0);
-    else if (i < 50) add(scene, new THREE.IcosahedronGeometry(.11, 0), [0xf2ead6, 0xe7a0a0, 0xe8cd5a][i % 3], x, .12, z);
-    else cyl(scene, 0, .07, .24 + rand() * .15, 0x6f934d, x, .1, z, 4).castShadow = false;
+    if (free(x, z, .3)) add(scene, new THREE.DodecahedronGeometry(.15 + rand() * .3), 0xa39c8e, x, .08, z).rotation.set(rand(), rand(), 0);
   }
+  animated.push(buildFoliage(scene, { radius: RADIUS, free, hillHeight: (x, z) => ridgeHeight(x, z, RADIUS - .5, RADIUS + 19) }));
+
+  // water movement
+  animated.push((t) => { water.offset.set(t * .06, t * .035); ripples.offset.set(t * .035, t * .02); });
 
   // clouds
   for (let i = 0; i < 6; i++) {
     const g = group(0, 0);
     for (let j = 0; j < 3; j++) add(g, new THREE.IcosahedronGeometry(1.4 - j * .25, 0), 0xf7f4ec, j * 1.5, j % 2 * .4, rand()).castShadow = false;
-    const off = rand() * 90, z = -34 - rand() * 20, y = 1 + rand() * 9;
-    animated.push((t) => g.position.set(((t * .6 + off) % 90) - 45, y, z));
+    const off = rand() * 90, z = -44 - rand() * 20, y = 10 + rand() * 8;
+    animated.push((t) => g.position.set(((t * .35 + off) % 90) - 45, y, z));
   }
 
-  return { colliders, spots, animated };
+  return { colliders, spots, animated, holograms };
 }
 
 export function makePlayer(scene) {
+  // smooth materials here, so the face reads as round rather than faceted
+  const soft = (color, roughness = .75) => new THREE.MeshStandardMaterial({ color, roughness });
+  const skin = soft(0xc58c62), hair = soft(0x231b17, .9), shirt = soft(0x3f6f8f, .85), frame = soft(0x17171a, .3);
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const legs = [-.2, .2].map((x) => {
+  const capsule = (p, r, len, m, x, y, z) => add(p, new THREE.CapsuleGeometry(r, len, 6, 14), m, x, y, z);
+  const orb = (p, r, m, x, y, z, sx = 1, sy = 1, sz = 1) => {
+    const o = add(p, new THREE.SphereGeometry(r, 24, 18), m, x, y, z);
+    o.scale.set(sx, sy, sz);
+    return o;
+  };
+
+  const legs = [-.17, .17].map((x) => {
     const hip = new THREE.Group();
     hip.position.set(x, .55, 0);
-    box(hip, .24, .55, .26, 0x3d4a63, 0, -.27, 0);
-    box(hip, .26, .14, .36, 0x2b2a28, 0, -.5, .05);
+    capsule(hip, .11, .28, soft(0x3d4a63), 0, -.24, 0);
+    orb(hip, .14, soft(0x2b2a28), 0, -.48, .06, 1, .65, 1.35);
     body.add(hip);
     return hip;
   });
-  box(body, .72, .72, .45, 0xc4553d, 0, .91, 0);
-  const arms = [-.47, .47].map((x) => {
-    const sh = new THREE.Group();
-    sh.position.set(x, 1.2, 0);
-    box(sh, .18, .55, .22, 0xc4553d, 0, -.22, 0);
-    box(sh, .16, .16, .18, 0xc58c62, 0, -.56, 0);
-    body.add(sh);
-    return sh;
+  capsule(body, .31, .22, shirt, 0, .9, 0);
+  // shirt pocket with pens, and a backpack for the laptop
+  box(body, .16, .15, .03, 0xf6f0e2, .13, .98, .3);
+  [[.09, 0xd8433a], [.14, 0x4f86c6], [.19, 0x2b2a28]].forEach(([x, c]) => box(body, .025, .14, .025, c, x, 1.08, .31));
+  box(body, .46, .5, .22, 0x6f4e31, 0, .92, -.34);
+  const arms = [-.4, .4].map((x) => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(x, 1.12, 0);
+    capsule(shoulder, .085, .28, shirt, 0, -.2, 0);
+    orb(shoulder, .095, skin, 0, -.47, 0);
+    body.add(shoulder);
+    return shoulder;
   });
-  box(body, .58, .52, .52, 0xc58c62, 0, 1.55, 0);
-  box(body, .64, .18, .58, 0x231b17, 0, 1.86, -.01);
-  box(body, .64, .34, .14, 0x231b17, 0, 1.66, -.25);
-  [-.14, .14].forEach((x) => box(body, .07, .09, .02, 0x1b1b1b, x, 1.57, .27));
-  box(body, .34, .09, .03, 0x231b17, 0, 1.36, .27);
+
+  // head
+  const head = new THREE.Group();
+  head.position.set(0, 1.68, 0);
+  body.add(head);
+  orb(head, .44, skin, 0, 0, 0);
+  [-.43, .43].forEach((x) => orb(head, .09, skin, x, -.02, 0, .7, 1, 1));
+  orb(head, .075, skin, 0, -.07, .44);
+  // hair: a cap tipped back, a fringe and one tuft that won't sit down
+  add(head, new THREE.SphereGeometry(.465, 28, 16, 0, Math.PI * 2, 0, Math.PI * .52), hair, 0, .03, -.02).rotation.x = -.42;
+  [[-.2, .34, .3, .14], [0, .38, .31, .16], [.2, .33, .29, .13]].forEach(([x, y, z, r]) => orb(head, r, hair, x, y, z, 1.1, .7, .8));
+  const tuft = add(head, new THREE.ConeGeometry(.08, .24, 10), hair, .08, .52, .02);
+  tuft.rotation.z = -.6;
+  // eyes behind big round glasses
+  [-.165, .165].forEach((x) => {
+    orb(head, .048, frame, x, .03, .405);
+    orb(head, .014, new THREE.MeshBasicMaterial({ color: 0xffffff }), x + .016, .048, .45);
+    add(head, new THREE.TorusGeometry(.135, .022, 10, 32), frame, x, .025, .475);
+    const lens = add(head, new THREE.CircleGeometry(.13, 32), new THREE.MeshStandardMaterial({ color: 0xbfe8f5, roughness: .05, metalness: .3, transparent: true, opacity: .22, depthWrite: false }), x, .025, .473);
+    lens.castShadow = false;
+    box(head, .11, .028, .03, 0x231b17, x, .2, .415);
+    // arm of the glasses, back to the ear
+    const side = Math.sign(x);
+    box(head, .03, .03, .46, 0x17171a, side * .43, .04, .25).rotation.y = side * -.22;
+  });
+  box(head, .075, .025, .025, 0x17171a, 0, .055, .48);
+  // a small smile
+  const smile = add(head, new THREE.TorusGeometry(.09, .016, 8, 20, Math.PI), soft(0x6e3328), 0, -.17, .405);
+  smile.rotation.z = Math.PI;
+  smile.rotation.x = .2;
+
   scene.add(root);
   return { root, body, legs, arms };
 }

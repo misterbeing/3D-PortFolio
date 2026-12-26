@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { buildWorld, makePlayer, box, mat, RADIUS } from './world.js';
+import { buildWorld, makePlayer, box, mat, RADIUS, SPAWN } from './world.js';
+import { createReflections } from './reflections.js';
+import { createParticles } from './particles.js';
 
 const $ = (s) => document.querySelector(s);
 const panel = $('#panel'), panelBody = $('#panelBody'), plain = $('#plain'), promptBtn = $('#prompt');
@@ -20,7 +22,7 @@ const cubes = [
   'FishNet: lobbies, rooms, RPCs, authority.',
   'WebRTC: live video with very little delay.',
   'Addressables: load what you need, when you need it.',
-  'SOLID: so the next change doesn’t hurt.',
+  'Cloud anchors: put it there, find it there next session.',
   'Git: commit before you “just try something”.',
 ];
 
@@ -73,54 +75,78 @@ try {
 
 async function start() {
   // signs are drawn on canvas, so the font has to be there first
-  await document.fonts.load('600 40px "Work Sans"').catch(() => {});
+  await document.fonts.load('40px "Patrick Hand"').catch(() => {});
 
-  const renderer = new THREE.WebGLRenderer({ canvas: $('#scene'), antialias: false });
-  // draw small and let CSS scale it up with hard edges: that's the whole pixel look
-  const PIXEL = innerWidth < 700 ? 1.5 : 2;
-  renderer.setPixelRatio(1 / PIXEL);
+  const renderer = new THREE.WebGLRenderer({ canvas: $('#scene'), antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 700 ? 1.5 : 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.BasicShadowMap;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = .92;
 
   const scene = new THREE.Scene();
+
+  // PBR surfaces need something to reflect: a small sky, ground and sun baked into an environment map
+  const sky = new THREE.Scene();
+  const dome = new THREE.SphereGeometry(10, 32, 16);
+  const tint = [new THREE.Color(0x6f6248), new THREE.Color(0xdcebea), new THREE.Color(0x7fa9cf)];
+  const colours = [], p = dome.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const h = p.getY(i) / 10, c = tint[1].clone().lerp(tint[h < 0 ? 0 : 2], Math.min(1, Math.abs(h) * 2.5));
+    colours.push(c.r, c.g, c.b);
+  }
+  dome.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  sky.add(new THREE.Mesh(dome, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 8, 6) }));
+  glow.position.set(4, 7, 3);
+  sky.add(glow);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(sky, .02).texture;
+  scene.environmentIntensity = .9;
+  pmrem.dispose();
   scene.background = new THREE.Color(0xb7d3d3);
-  scene.fog = new THREE.Fog(0xb7d3d3, 45, 110);
-  scene.add(new THREE.HemisphereLight(0xe8f2ff, 0x8a7a55, 1.7));
-  const sun = new THREE.DirectionalLight(0xfff0d6, 2);
+  scene.fog = new THREE.Fog(0xb7d3d3, 55, 135);
+  scene.add(new THREE.HemisphereLight(0xe8f2ff, 0x8a7a55, .8));
+  const sun = new THREE.DirectionalLight(0xfff0d6, 2.6);
   sun.position.set(12, 22, 10);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -36, right: 36, top: 36, bottom: -36, far: 90 });
+  sun.shadow.mapSize.set(3072, 3072);
+  Object.assign(sun.shadow.camera, { left: -64, right: 64, top: 64, bottom: -64, far: 130 });
   sun.shadow.bias = -.0005;
   scene.add(sun);
 
   const camera = new THREE.PerspectiveCamera(45, 1, .1, 300);
+  const fx = createParticles(scene);
+  // reflections need a second pass, so phones skip them
+  const reflections = createReflections(renderer, scene, camera, fx, !touch && innerWidth >= 700);
   const resize = () => {
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
     camera.fov = camera.aspect < 1 ? 62 : 45;
     camera.updateProjectionMatrix();
+    fx.resize(renderer, camera);
+    reflections.resize();
   };
   addEventListener('resize', resize);
   resize();
 
-  const { colliders, spots, animated } = buildWorld(scene);
+  const { colliders, spots, animated, holograms } = buildWorld(scene, fx, reflections);
   const player = makePlayer(scene);
-  const pos = player.root.position.set(0, 0, 9);
+  const pos = player.root.position.set(SPAWN.x, 0, SPAWN.z);
+  player.root.rotation.y = Math.PI;
 
-  // things you can shove around
-  const loose = [[3, 4], [3.9, 4.6], [3.3, 5.4], [-4, -3]].map(([x, z], i) => {
-    const m = i === 3
-      ? new THREE.Mesh(new THREE.IcosahedronGeometry(.55, 1), mat(0x4f86c6))
-      : box(new THREE.Group(), .8, .8, .8, 0xa87c4f, 0, 0, 0);
+  // a ball to kick about
+  const loose = [[-5, 18]].map(([x, z]) => {
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(.55, 1), mat(0x4f86c6));
     m.castShadow = true;
-    m.position.set(x, i === 3 ? .55 : .4, z);
+    m.position.set(x, .55, z);
     scene.add(m);
-    return { m, vx: 0, vz: 0, r: i === 3 ? .55 : .48, ball: i === 3 };
+    return { m, vx: 0, vz: 0, r: .55, ball: true };
   });
 
   // hidden cubes
-  const cubeAt = [[0, 16], [-18, -4], [18, 2], [-5, -15.5], [14, -14], [-13, 6], [3, -5], [-14, -13], [13, 13], [0, -21]];
+  const cubeAt = [[0, 33], [-33, -3], [33, -3], [-18, -30], [18, -30], [-30, 17], [4, 22], [0, -33], [24, 22], [11, -6]];
   const gems = cubeAt.map(([x, z], i) => {
     const m = box(scene, .5, .5, .5, i % 2 ? 0x4f86c6 : 0xd8433a, x, 1, z);
     return { m, x, z, text: cubes[i], got: false };
@@ -132,6 +158,11 @@ async function start() {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; }, ms);
   };
+
+  // pollen drifting around wherever you are
+  fx.stream(5, () => ({ at: { x: pos.x + (Math.random() - .5) * 26, y: .4 + Math.random() * 2.6, z: pos.z + (Math.random() - .5) * 20 }, vx: .25, jitter: .35, life: 5, size: .08, colour: 0xfff6c2, opacity: .8 }));
+  const dust = (n, speed) => fx.burst(n, () => ({ at: { x: pos.x, y: .12, z: pos.z }, spread: .45, vy: .5, jitter: speed, drag: 3, life: .55, size: .18, endSize: .55, colour: 0xd9c9a0, opacity: .65 }));
+  let step = 0, airborne = false;
 
   // ---------- input ----------
   const keys = new Set();
@@ -176,7 +207,7 @@ async function start() {
   $('#jumpBtn').addEventListener('pointerdown', () => { jumpQueued = true; });
 
   // quick travel
-  const order = ['about', 'p-fire', 'asteroid', 'multiplayer', 'work', 'skills', 'school', 'contact'];
+  const order = ['p-fire', 'asteroid', 'multiplayer', 'work', 'skills', 'about', 'school', 'contact'];
   for (const id of order) {
     const s = spots.find((s) => s.id === id);
     const b = document.createElement('button');
@@ -198,7 +229,7 @@ async function start() {
 
   // ---------- loop ----------
   const clock = new THREE.Clock();
-  const look = new THREE.Vector3(0, 1, 2), want = new THREE.Vector3();
+  const look = new THREE.Vector3(0, 1, -3), want = new THREE.Vector3();
   let t = 0, walk = 0;
 
   function collide(p, r) {
@@ -242,6 +273,14 @@ async function start() {
     if (pos.y === 0) vy = 0;
     collide(pos, .45);
 
+    // dust from footsteps (more when running) and from landing
+    if (walk && pos.y === 0 && Math.floor(walk / Math.PI) !== step) {
+      step = Math.floor(walk / Math.PI);
+      dust(keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6 : 3, 1);
+    }
+    if (airborne && pos.y === 0) dust(16, 4);
+    airborne = pos.y > 0;
+
     const swing = Math.sin(walk) * .7;
     player.legs[0].rotation.x = swing; player.legs[1].rotation.x = -swing;
     player.arms[0].rotation.x = -swing; player.arms[1].rotation.x = swing;
@@ -269,6 +308,9 @@ async function start() {
       g.m.position.y = 1 + Math.sin(t * 2 + g.x) * .15;
       if (playing && Math.hypot(pos.x - g.x, pos.z - g.z) < .9) {
         g.got = true; g.m.visible = false; found++;
+        const colour = g.m.material.color.getHex();
+        fx.burst(40, () => ({ at: g.m.position, vy: 3, jitter: 5, gravity: 9, drag: 1, floor: .06, life: 1.1, size: .17, endSize: .08, colour }));
+        if (found === gems.length) fx.burst(320, (i) => ({ at: { x: pos.x, y: 4.5, z: pos.z }, spread: 3, vy: 3, jitter: 7, gravity: 4, drag: 1.4, floor: .06, life: 3.5, size: .16, colour: [0xd8433a, 0xe0b23c, 0x4f86c6, 0x5fbf63, 0xf6f0e2][i % 5] }));
         $('#counter').textContent = `cubes ${found}/${gems.length}`;
         toast(found === gems.length ? 'That’s all ten. You explore like a QA tester. Come say hello at the mailbox!' : g.text, found === gems.length ? 7000 : 3500);
       }
@@ -282,18 +324,21 @@ async function start() {
     }
 
     animated.forEach((f) => f(t, dt));
+    fx.update(dt, t);
+    holograms.update(t, dt, pos, camera);
 
     // camera: slow drift on the title screen, follow afterwards
     const ease = 1 - Math.pow(.002, dt);
     if (playing) {
-      want.set(pos.x + Math.sin(yaw) * dist * .78, dist * .62, pos.z + Math.cos(yaw) * dist * .78);
+      want.set(pos.x + Math.sin(yaw) * dist * .85, dist * .52, pos.z + Math.cos(yaw) * dist * .85);
       camera.position.lerp(want, ease);
-      look.lerp(want.set(pos.x, 1.2, pos.z), ease);
+      // aim a little ahead of the player, so more of the island is in view
+      look.lerp(want.set(pos.x - Math.sin(yaw) * 3.5, 1.2, pos.z - Math.cos(yaw) * 3.5), ease);
     } else {
       const a = Math.sin(t * .15) * .5;
-      camera.position.set(Math.sin(a) * 40, 23, Math.cos(a) * 40);
+      camera.position.set(Math.sin(a) * 50, 31, Math.cos(a) * 50);
     }
     camera.lookAt(look);
-    renderer.render(scene, camera);
+    reflections.render();
   });
 }
